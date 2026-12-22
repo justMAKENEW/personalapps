@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Studio Archive — Android 앱 허브</title>
+  <meta name="description" content="Google Play 출시 전 안드로이드 앱을 미리 배포하고 변경 이력을 관리하는 디렉토리" />
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="top-nav">
+    <div class="container nav-inner">
+      <a class="brand" href="#top" aria-label="Studio Archive 처음으로">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/>
+            <rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/>
+            <rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/>
+            <circle cx="11.25" cy="11.25" r="2.25"/>
+          </svg>
+        </span>
+        <span id="brand-name" class="brand-name">Studio Archive</span>
+      </a>
+
+      <div class="nav-actions">
+        <div id="search-wrap" class="search-wrap">
+          <span class="search-icon" aria-hidden="true">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="11" cy="11" r="7.5"/>
+              <line x1="20" y1="20" x2="16.5" y2="16.5"/>
+            </svg>
+          </span>
+          <label for="search-input" class="sr-only">앱 검색</label>
+          <input
+            id="search-input"
+            class="search-input"
+            type="search"
+            placeholder="앱 이름, 기능 검색"
+            autocomplete="off"
+          />
+          <kbd class="search-kbd" aria-hidden="true">⌘K</kbd>
+          <button id="search-clear" class="search-clear" type="button" aria-label="검색어 지우기">
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+              <line x1="18" y1="6" x2="6" y2="18"/>
+              <line x1="6" y1="6" x2="18" y2="18"/>
+            </svg>
+          </button>
+        </div>
+
+        <button id="theme-toggle" class="icon-btn" type="button" aria-label="다크 모드로 전환">
+          <span id="theme-icon" aria-hidden="true"></span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="top" class="container">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="hero-eyebrow">
+        <span class="hero-dot" aria-hidden="true"></span>
+        <span>Pre-release Android Directory</span>
+      </div>
+      <h1 id="hero-title" class="hero-title">만들고 있는 앱들을 한곳에 정리했습니다.</h1>
+      <p id="hero-subtitle" class="hero-subtitle">
+        Google Play 정식 출시 전, 테스트 중인 안드로이드 앱을 미리 배포하고 변경 이력을 관리하는 아카이브입니다.
+      </p>
+      <div id="sample-banner" class="sample-banner" role="note" style="display: none;">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="9"/>
+          <line x1="12" y1="8" x2="12" y2="12.5"/>
+          <line x1="12" y1="16" x2="12.01" y2="16"/>
+        </svg>
+        <span id="sample-notice"></span>
+      </div>
+    </section>
+
+    <div class="filter-bar" role="region" aria-label="카테고리 필터">
+      <div id="filter-tabs" class="filter-tabs"></div>
+      <span id="result-count" class="result-count tabular"></span>
+    </div>
+
+    <section id="spotlight-section" class="spotlight-section" aria-label="대표 앱">
+      <div class="section-label">
+        <h2 class="section-heading">Featured Spotlight</h2>
+      </div>
+      <div id="spotlight-mount"></div>
+    </section>
+
+    <section class="directory-section" aria-label="전체 앱 디렉토리">
+      <div class="section-label">
+        <h2 class="section-heading">Directory</h2>
+      </div>
+      <div id="directory-header" class="directory-header-row" aria-hidden="true">
+        <span>앱</span>
+        <span>상태</span>
+        <span>배포일</span>
+        <span>버전</span>
+        <span></span>
+      </div>
+      <div id="directory-list" class="directory-list"></div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div>
+          <h3 class="footer-title">앱 추가 및 업데이트 방법</h3>
+          <p class="footer-desc">
+            저장소 루트의 <code class="footer-code">apps.json</code> 배열에 새 객체를 추가하고 커밋하면 카테고리와 목록이 자동으로 반영됩니다.
+            <code class="footer-code">featured: true</code>로 지정한 앱 1개가 상단 대표 영역에 배치됩니다.
+          </p>
+        </div>
+        <div class="footer-links">
+          <h3 class="footer-title">링크</h3>
+          <a id="footer-github-link" class="footer-link" href="https://github.com/YOUR_USERNAME/app-hub" target="_blank" rel="noopener noreferrer">
+            <span>GitHub 저장소</span>
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M7 17L17 7"/>
+              <path d="M8 7h9v9"/>
+            </svg>
+          </a>
+          <a class="footer-link" href="./apps.json" target="_blank" rel="noopener noreferrer">
+            <span>apps.json 데이터 보기</span>
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M7 17L17 7"/>
+              <path d="M8 7h9v9"/>
+            </svg>
+          </a>
+        </div>
+      </div>
+
+      <div class="footer-bottom">
+        <span>Google Play 출시 전 개인 배포용 디렉토리 템플릿</span>
+        <span id="footer-updated" class="tabular"></span>
+      </div>
+    </div>
+  </footer>
+
+  <div id="sheet-backdrop" class="sheet-backdrop" aria-hidden="true"></div>
+  <aside
+    id="detail-sheet"
+    class="detail-sheet"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="sheet-title"
+    aria-hidden="true"
+  >
+    <div class="sheet-header">
+      <span class="sheet-header-label">앱 상세 정보</span>
+      <button id="sheet-close" class="icon-btn" type="button" aria-label="상세 정보 닫기">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+          <line x1="18" y1="6" x2="6" y2="18"/>
+          <line x1="6" y1="6" x2="18" y2="18"/>
+        </svg>
+      </button>
+    </div>
+    <div id="sheet-body" class="sheet-body"></div>
+  </aside>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
