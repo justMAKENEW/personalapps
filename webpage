@@ -1,0 +1,2284 @@
+(function () {
+  "use strict";
+
+  /* Minimal monochrome SVG monogram icons (no emoji) */
+  const ICONS = {
+    path: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="6" r="2.2"/><path d="M8.2 18h2.6a3.2 3.2 0 0 0 3.2-3.2V9.2A3.2 3.2 0 0 1 17.2 6"/></svg>',
+    lines: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><line x1="5" y1="7" x2="19" y2="7"/><line x1="5" y1="12" x2="15" y2="12"/><line x1="5" y1="17" x2="11" y2="17"/><line x1="15.5" y1="15.5" x2="15.5" y2="18.5"/></svg>',
+    home: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 11.2L12 5l7.5 6.2"/><path d="M7 10v8.5h10V10"/><line x1="12" y1="18.5" x2="12" y2="14.5"/></svg>',
+    exchange: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9h12l-3-3"/><path d="M18 15H6l3 3"/></svg>',
+    timer: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="6.8"/><line x1="9.5" y1="3.8" x2="14.5" y2="3.8"/><line x1="12" y1="13" x2="15.2" y2="9.8"/></svg>',
+    default: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="3.5"/><circle cx="12" cy="12" r="2.2"/></svg>'
+  };
+
+  /* Fallback dataset so the page works identically when opened without fetch */
+  const FALLBACK_DATA = {
+    hub: {
+      brand: "Studio Archive",
+      subtitle: "Google Play 정식 출시 전, 테스트 중인 안드로이드 앱을 미리 배포하고 변경 이력을 관리하는 아카이브입니다.",
+      isSampleData: true,
+      sampleNotice: "현재 표시된 목록은 레이아웃 확인용 예시 데이터입니다. apps.json 파일을 수정해 실제 앱으로 교체하세요.",
+      githubUrl: "https://github.com/YOUR_USERNAME/app-hub",
+      updatedAt: "2026-12-22"
+    },
+    apps: []
+  };
+
+  const state = {
+    data: null,
+    selectedCategory: "전체",
+    query: "",
+    activeAppId: null
+  };
+
+  let lastFocusedEl = null;
+  let toastTimer = null;
+
+  const els = {
+    brandName: document.getElementById("brand-name"),
+    heroSubtitle: document.getElementById("hero-subtitle"),
+    sampleBanner: document.getElementById("sample-banner"),
+    sampleNotice: document.getElementById("sample-notice"),
+    searchWrap: document.getElementById("search-wrap"),
+    searchInput: document.getElementById("search-input"),
+    searchClear: document.getElementById("search-clear"),
+    themeToggle: document.getElementById("theme-toggle"),
+    themeIcon: document.getElementById("theme-icon"),
+    filterTabs: document.getElementById("filter-tabs"),
+    resultCount: document.getElementById("result-count"),
+    spotlightSection: document.getElementById("spotlight-section"),
+    spotlightMount: document.getElementById("spotlight-mount"),
+    directoryHeader: document.getElementById("directory-header"),
+    directoryList: document.getElementById("directory-list"),
+    backdrop: document.getElementById("sheet-backdrop"),
+    sheet: document.getElementById("detail-sheet"),
+    sheetClose: document.getElementById("sheet-close"),
+    sheetBody: document.getElementById("sheet-body"),
+    footerGithubLink: document.getElementById("footer-github-link"),
+    footerUpdated: document.getElementById("footer-updated"),
+    toast: document.getElementById("toast")
+  };
+
+  function escapeHtml(str) {
+    return String(str == null ? "" : str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function getIconSvg(name) {
+    return ICONS[name] || ICONS.default;
+  }
+
+  function showToast(message) {
+    if (!els.toast) return;
+    els.toast.textContent = message;
+    els.toast.classList.add("is-visible");
+    window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => {
+      els.toast.classList.remove("is-visible");
+    }, 2200);
+  }
+
+  function getSavedTheme() {
+    try {
+      return window.localStorage.getItem("app-hub-theme");
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function saveTheme(theme) {
+    try {
+      window.localStorage.setItem("app-hub-theme", theme);
+    } catch (_) {
+      /* ignore storage restrictions */
+    }
+  }
+
+  function applyTheme(theme) {
+    const resolved = theme === "dark" ? "dark" : "light";
+    document.documentElement.setAttribute("data-theme", resolved);
+    if (els.themeToggle) {
+      els.themeToggle.setAttribute(
+        "aria-label",
+        resolved === "dark" ? "라이트 모드로 전환" : "다크 모드로 전환"
+      );
+      els.themeToggle.setAttribute(
+        "title",
+        resolved === "dark" ? "라이트 모드" : "다크 모드"
+      );
+    }
+    if (els.themeIcon) {
+      els.themeIcon.innerHTML =
+        resolved === "dark"
+          ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><line x1="12" y1="2.5" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="21.5"/><line x1="4.93" y1="4.93" x2="6.7" y2="6.7"/><line x1="17.3" y1="17.3" x2="19.07" y2="19.07"/><line x1="2.5" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="21.5" y2="12"/><line x1="4.93" y1="19.07" x2="6.7" y2="17.3"/><line x1="17.3" y1="6.7" x2="19.07" y2="4.93"/></svg>'
+          : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5a7.2 7.2 0 1 0 10.7 10.7Z"/></svg>';
+    }
+  }
+
+  function initTheme() {
+    const saved = getSavedTheme();
+    if (saved === "dark" || saved === "light") {
+      applyTheme(saved);
+      return;
+    }
+    const prefersDark =
+      window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+    applyTheme(prefersDark ? "dark" : "light");
+  }
+
+  function getCategories(apps) {
+    const seen = new Set();
+    const list = ["전체"];
+    apps.forEach((app) => {
+      if (app.category && !seen.has(app.category)) {
+        seen.add(app.category);
+        list.push(app.category);
+      }
+    });
+    return list;
+  }
+
+  function getFilteredApps() {
+    const apps = (state.data && state.data.apps) || [];
+    const q = state.query.trim().toLowerCase();
+    return apps.filter((app) => {
+      const matchCat =
+        state.selectedCategory === "전체" || app.category === state.selectedCategory;
+      if (!matchCat) return false;
+      if (!q) return true;
+      const haystack = [
+        app.name,
+        app.category,
+        app.tagline,
+        app.description,
+        app.status,
+        app.version
+      ]
+        .join(" ")
+        .toLowerCase();
+      return haystack.indexOf(q) !== -1;
+    });
+  }
+
+  function renderHeaderAndFooter() {
+    const hub = (state.data && state.data.hub) || FALLBACK_DATA.hub;
+    if (els.brandName) els.brandName.textContent = hub.brand;
+    if (els.heroSubtitle) els.heroSubtitle.textContent = hub.subtitle;
+    if (els.sampleBanner && els.sampleNotice) {
+      if (hub.isSampleData) {
+        els.sampleBanner.style.display = "inline-flex";
+        els.sampleNotice.textContent = hub.sampleNotice;
+      } else {
+        els.sampleBanner.style.display = "none";
+      }
+    }
+    if (els.footerGithubLink && hub.githubUrl) {
+      els.footerGithubLink.href = hub.githubUrl;
+    }
+    if (els.footerUpdated && hub.updatedAt) {
+      els.footerUpdated.textContent = "최근 갱신 " + hub.updatedAt;
+    }
+  }
+
+  function renderFilterTabs() {
+    const apps = (state.data && state.data.apps) || [];
+    const categories = getCategories(apps);
+    els.filterTabs.innerHTML = categories
+      .map((cat) => {
+        const isActive = cat === state.selectedCategory;
+        return (
+          '<button type="button" class="filter-tab" data-category="' +
+          escapeHtml(cat) +
+          '" aria-pressed="' +
+          (isActive ? "true" : "false") +
+          '">' +
+          escapeHtml(cat) +
+          "</button>"
+        );
+      })
+      .join("");
+  }
+
+  function renderSpotlight(featuredApp, showSpotlight) {
+    if (!showSpotlight || !featuredApp) {
+      els.spotlightSection.style.display = "none";
+      els.spotlightMount.innerHTML = "";
+      return;
+    }
+
+    els.spotlightSection.style.display = "";
+    const highlights = (featuredApp.highlights || [])
+      .map((item) => "<li>" + escapeHtml(item) + "</li>")
+      .join("");
+
+    els.spotlightMount.innerHTML =
+      '<article class="spotlight-card">' +
+      '  <div>' +
+      '    <div class="spotlight-top">' +
+      '      <div class="app-icon app-icon--lg">' +
+      getIconSvg(featuredApp.icon) +
+      "      </div>" +
+      '      <div class="spotlight-title-group">' +
+      '        <div class="spotlight-kicker">' +
+      escapeHtml(featuredApp.category) +
+      " · " +
+      escapeHtml(featuredApp.status) +
+      "</div>" +
+      '        <h2 class="spotlight-title">' +
+      escapeHtml(featuredApp.name) +
+      "</h2>" +
+      "      </div>" +
+      "    </div>" +
+      '    <p class="spotlight-tagline">' +
+      escapeHtml(featuredApp.tagline) +
+      "</p>" +
+      '    <p class="spotlight-desc">' +
+      escapeHtml(featuredApp.description) +
+      "</p>" +
+      '    <div class="spotlight-actions">' +
+      '      <button type="button" class="btn btn-primary" data-open-app="' +
+      escapeHtml(featuredApp.id) +
+      '">상세 정보 및 APK 받기</button>' +
+      '      <a class="btn btn-secondary" href="' +
+      escapeHtml(featuredApp.downloadUrl) +
+      '" target="_blank" rel="noopener noreferrer">GitHub Releases</a>' +
+      "    </div>" +
+      "  </div>" +
+      '  <div class="spotlight-meta">' +
+      '    <dl class="spotlight-specs">' +
+      '      <div class="spec-item"><dt>현재 버전</dt><dd class="tabular">v' +
+      escapeHtml(featuredApp.version) +
+      "</dd></div>" +
+      '      <div class="spec-item"><dt>배포일</dt><dd class="tabular">' +
+      escapeHtml(featuredApp.releaseDate) +
+      "</dd></div>" +
+      '      <div class="spec-item"><dt>파일 크기</dt><dd class="tabular">' +
+      escapeHtml(featuredApp.size) +
+      "</dd></div>" +
+      '      <div class="spec-item"><dt>지원 환경</dt><dd class="tabular">' +
+      escapeHtml(featuredApp.minAndroid) +
+      "</dd></div>" +
+      "    </dl>" +
+      (highlights
+        ? '<ul class="spotlight-highlights">' + highlights + "</ul>"
+        : "") +
+      "  </div>" +
+      "</article>";
+  }
+
+  function renderDirectory(apps) {
+    if (apps.length === 0) {
+      els.directoryHeader.style.display = "none";
+      els.directoryList.innerHTML =
+        '<div class="empty-state">' +
+        '  <p class="empty-title">일치하는 앱이 없습니다</p>' +
+        '  <p class="empty-desc">검색어를 지우거나 다른 카테고리를 선택해 보세요.</p>' +
+        '  <button type="button" class="btn btn-secondary" id="reset-filters-btn">필터 초기화</button>' +
+        "</div>";
+      return;
+    }
+
+    els.directoryHeader.style.display = "";
+    els.directoryList.innerHTML = apps
+      .map(
+        (app) =>
+          '<button type="button" class="directory-row" data-open-app="' +
+          escapeHtml(app.id) +
+          '">' +
+          '  <div class="row-main">' +
+          '    <div class="app-icon app-icon--md">' +
+          getIconSvg(app.icon) +
+          "    </div>" +
+          '    <div class="row-text">' +
+          '      <div class="row-title-line">' +
+          '        <span class="row-name">' +
+          escapeHtml(app.name) +
+          "</span>" +
+          '        <span class="row-category">' +
+          escapeHtml(app.category) +
+          "</span>" +
+          "      </div>" +
+          '      <p class="row-tagline">' +
+          escapeHtml(app.tagline) +
+          "</p>" +
+          '      <div class="row-meta-mobile tabular">' +
+          "        <span>v" +
+          escapeHtml(app.version) +
+          "</span>" +
+          "        <span>·</span>" +
+          "        <span>" +
+          escapeHtml(app.size) +
+          "</span>" +
+          "        <span>·</span>" +
+          "        <span>" +
+          escapeHtml(app.status) +
+          "</span>" +
+          "      </div>" +
+          "    </div>" +
+          "  </div>" +
+          '  <div class="row-cell"><span class="status-label">' +
+          escapeHtml(app.status) +
+          "</span></div>" +
+          '  <div class="row-cell tabular">' +
+          escapeHtml(app.releaseDate) +
+          "</div>" +
+          '  <div class="row-cell tabular">v' +
+          escapeHtml(app.version) +
+          "</div>" +
+          '  <div class="row-cell row-cell--action">' +
+          '    <span class="row-action-text">상세' +
+          '      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>' +
+          "    </span>" +
+          "  </div>" +
+          "</button>"
+      )
+      .join("");
+  }
+
+  function render() {
+    const allApps = (state.data && state.data.apps) || [];
+    const filtered = getFilteredApps();
+    const isDefaultView =
+      state.selectedCategory === "전체" && state.query.trim() === "";
+    const featuredApp =
+      allApps.find((app) => app.featured) || allApps[0] || null;
+
+    renderFilterTabs();
+    renderSpotlight(featuredApp, isDefaultView);
+
+    const directoryApps =
+      isDefaultView && featuredApp
+        ? filtered.filter((app) => app.id !== featuredApp.id)
+        : filtered;
+
+    renderDirectory(directoryApps);
+
+    if (els.resultCount) {
+      els.resultCount.textContent = "총 " + filtered.length + "개 앱";
+    }
+  }
+
+  function openSheet(appId) {
+    const apps = (state.data && state.data.apps) || [];
+    const app = apps.find((item) => item.id === appId);
+    if (!app) return;
+
+    state.activeAppId = appId;
+    lastFocusedEl = document.activeElement;
+
+    const notesHtml = (app.releaseNotes || [])
+      .map(
+        (entry) =>
+          '<div class="release-entry">' +
+          '  <div class="release-entry-head">' +
+          '    <span class="release-version tabular">v' +
+          escapeHtml(entry.version) +
+          "</span>" +
+          '    <span class="release-date tabular">' +
+          escapeHtml(entry.date) +
+          "</span>" +
+          "  </div>" +
+          '  <ul class="release-changes">' +
+          (entry.changes || [])
+            .map((line) => "<li>" + escapeHtml(line) + "</li>")
+            .join("") +
+          "  </ul>" +
+          "</div>"
+      )
+      .join("");
+
+    els.sheetBody.innerHTML =
+      '<div class="sheet-hero">' +
+      '  <div class="app-icon app-icon--lg">' +
+      getIconSvg(app.icon) +
+      "  </div>" +
+      '  <div class="sheet-title-wrap">' +
+      '    <h2 id="sheet-title" class="sheet-title">' +
+      escapeHtml(app.name) +
+      "</h2>" +
+      '    <div class="sheet-subline">' +
+      "      <span>" +
+      escapeHtml(app.category) +
+      "</span>" +
+      "      <span>·</span>" +
+      '      <span class="status-label">' +
+      escapeHtml(app.status) +
+      "</span>" +
+      "    </div>" +
+      "  </div>" +
+      "</div>" +
+      '<p class="sheet-tagline">' +
+      escapeHtml(app.tagline) +
+      "</p>" +
+      '<p class="sheet-desc">' +
+      escapeHtml(app.description) +
+      "</p>" +
+      '<div class="sheet-cta-row">' +
+      '  <a class="btn btn-primary" href="' +
+      escapeHtml(app.downloadUrl) +
+      '" target="_blank" rel="noopener noreferrer">' +
+      '    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>' +
+      "    <span>APK 다운로드 (GitHub Releases)</span>" +
+      "  </a>" +
+      '  <button type="button" class="btn btn-secondary" data-copy-link="' +
+      escapeHtml(app.downloadUrl) +
+      '">링크 복사</button>' +
+      "</div>" +
+      '<section class="sheet-section">' +
+      '  <h3 class="sheet-section-title">호환성 및 배포 정보</h3>' +
+      '  <dl class="compat-grid">' +
+      '    <div><dt>버전</dt><dd class="tabular">v' +
+      escapeHtml(app.version) +
+      "</dd></div>" +
+      '    <div><dt>최근 배포일</dt><dd class="tabular">' +
+      escapeHtml(app.releaseDate) +
+      "</dd></div>" +
+      '    <div><dt>파일 크기</dt><dd class="tabular">' +
+      escapeHtml(app.size) +
+      "</dd></div>" +
+      '    <div><dt>최소 요구 사항</dt><dd class="tabular">' +
+      escapeHtml(app.minAndroid) +
+      "</dd></div>" +
+      "  </dl>" +
+      "</section>" +
+      '<section class="sheet-section">' +
+      '  <h3 class="sheet-section-title">업데이트 내역</h3>' +
+      '  <div class="release-list">' +
+      (notesHtml || '<p class="sheet-desc">등록된 변경 내역이 없습니다.</p>') +
+      "  </div>" +
+      "</section>" +
+      '<section class="sheet-section">' +
+      '  <details class="install-guide">' +
+      "    <summary>" +
+      "      <span>Android APK 설치 안내</span>" +
+      '      <span class="install-chevron"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg></span>' +
+      "    </summary>" +
+      '    <ol class="install-steps">' +
+      "      <li>위 버튼으로 GitHub Releases 페이지에서 최신 <code>.apk</code> 파일을 내려받습니다.</li>" +
+      "      <li>파일을 실행한 뒤 <strong>출처를 알 수 없는 앱 설치</strong> 안내가 나오면 브라우저 또는 파일 관리자 권한을 허용합니다.</li>" +
+      "      <li>설치가 끝나면 보안을 위해 방금 허용한 권한을 다시 해제할 수 있습니다.</li>" +
+      "      <li>Google Play 정식 출시 후에는 기존 테스트 버전을 삭제하고 스토어에서 설치하는 것을 권장합니다.</li>" +
+      "    </ol>" +
+      "  </details>" +
+      "</section>";
+
+    els.backdrop.classList.add("is-open");
+    els.sheet.classList.add("is-open");
+    els.sheet.setAttribute("aria-hidden", "false");
+    document.body.style.overflow = "hidden";
+    els.sheetClose.focus();
+  }
+
+  function closeSheet() {
+    if (!state.activeAppId) return;
+    state.activeAppId = null;
+    els.backdrop.classList.remove("is-open");
+    els.sheet.classList.remove("is-open");
+    els.sheet.setAttribute("aria-hidden", "true");
+    document.body.style.overflow = "";
+    if (lastFocusedEl && typeof lastFocusedEl.focus === "function") {
+      lastFocusedEl.focus();
+    }
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard
+        .writeText(text)
+        .then(() => showToast("다운로드 링크를 복사했습니다."))
+        .catch(() => fallbackCopy(text));
+    } else {
+      fallbackCopy(text);
+    }
+  }
+
+  function fallbackCopy(text) {
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.left = "-9999px";
+    document.body.appendChild(area);
+    area.select();
+    try {
+      document.execCommand("copy");
+      showToast("다운로드 링크를 복사했습니다.");
+    } catch (_) {
+      showToast("복사에 실패했습니다.");
+    }
+    document.body.removeChild(area);
+  }
+
+  function bindEvents() {
+    els.themeToggle.addEventListener("click", () => {
+      const current = document.documentElement.getAttribute("data-theme");
+      const next = current === "dark" ? "light" : "dark";
+      applyTheme(next);
+      saveTheme(next);
+    });
+
+    els.searchInput.addEventListener("input", (event) => {
+      state.query = event.target.value;
+      els.searchWrap.classList.toggle("has-value", state.query.length > 0);
+      render();
+    });
+
+    els.searchClear.addEventListener("click", () => {
+      state.query = "";
+      els.searchInput.value = "";
+      els.searchWrap.classList.remove("has-value");
+      els.searchInput.focus();
+      render();
+    });
+
+    els.filterTabs.addEventListener("click", (event) => {
+      const btn = event.target.closest("[data-category]");
+      if (!btn) return;
+      state.selectedCategory = btn.getAttribute("data-category");
+      render();
+    });
+
+    document.addEventListener("click", (event) => {
+      const openBtn = event.target.closest("[data-open-app]");
+      if (openBtn) {
+        openSheet(openBtn.getAttribute("data-open-app"));
+        return;
+      }
+
+      const copyBtn = event.target.closest("[data-copy-link]");
+      if (copyBtn) {
+        copyText(copyBtn.getAttribute("data-copy-link"));
+        return;
+      }
+
+      if (event.target.id === "reset-filters-btn") {
+        state.selectedCategory = "전체";
+        state.query = "";
+        els.searchInput.value = "";
+        els.searchWrap.classList.remove("has-value");
+        render();
+      }
+    });
+
+    els.sheetClose.addEventListener("click", closeSheet);
+    els.backdrop.addEventListener("click", closeSheet);
+
+    document.addEventListener("keydown", (event) => {
+      const tag = event.target && event.target.tagName;
+      const inInput = tag === "INPUT" || tag === "TEXTAREA";
+
+      if (event.key === "Escape") {
+        if (state.activeAppId) {
+          closeSheet();
+        } else if (document.activeElement === els.searchInput && state.query) {
+          state.query = "";
+          els.searchInput.value = "";
+          els.searchWrap.classList.remove("has-value");
+          render();
+        } else if (document.activeElement === els.searchInput) {
+          els.searchInput.blur();
+        }
+        return;
+      }
+
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        els.searchInput.focus();
+        els.searchInput.select();
+        return;
+      }
+
+      if (event.key === "/" && !inInput && !state.activeAppId) {
+        event.preventDefault();
+        els.searchInput.focus();
+      }
+    });
+  }
+
+  async function loadData() {
+    try {
+      const res = await fetch("./apps.json", { cache: "no-store" });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const parsed = await res.json();
+      if (!parsed || !Array.isArray(parsed.apps)) {
+        throw new Error("Invalid apps.json format");
+      }
+      return parsed;
+    } catch (_) {
+      return FALLBACK_DATA;
+    }
+  }
+
+  async function init() {
+    initTheme();
+    bindEvents();
+    state.data = await loadData();
+    renderHeaderAndFooter();
+    render();
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init);
+  } else {
+    init();
+  }
+})();
+
+{
+  "hub": {
+    "brand": "Studio Archive",
+    "subtitle": "Google Play 정식 출시 전, 테스트 중인 안드로이드 앱을 미리 배포하고 변경 이력을 관리하는 아카이브입니다.",
+    "isSampleData": true,
+    "sampleNotice": "현재 표시된 목록은 레이아웃 확인용 예시 데이터입니다. apps.json 파일을 수정해 실제 앱으로 교체하세요.",
+    "githubUrl": "https://github.com/YOUR_USERNAME/app-hub",
+    "updatedAt": "2026-12-22"
+  },
+  "apps": [
+    {
+      "id": "gilgyeol",
+      "name": "길결",
+      "category": "여행",
+      "tagline": "복잡한 동선 없이, 하루 단위로 정리하는 여행 일정표",
+      "description": "지도 위 수많은 핀과 광고 배너를 걷어내고 날짜별 흐름에만 집중한 오프라인 여행 노트입니다. 항공편·숙소 메모와 시간대별 일정을 한 화면에서 훑어보고, 네트워크가 불안정한 해외에서도 지연 없이 열어볼 수 있도록 로컬 저장 우선 구조로 설계했습니다.",
+      "version": "0.9.4",
+      "releaseDate": "2026-12-18",
+      "size": "18.4 MB",
+      "minAndroid": "Android 10+",
+      "status": "베타 테스트",
+      "featured": true,
+      "accentColor": "#0071E3",
+      "icon": "path",
+      "highlights": [
+        "오프라인 우선 일정·메모 열람",
+        "날짜별 경비 합계 자동 정리",
+        "JSON 백업 및 기기 간 파일 이동"
+      ],
+      "releaseNotes": [
+        {
+          "version": "0.9.4",
+          "date": "2026-12-18",
+          "changes": [
+            "일정 항목 길게 눌러 날짜 간 이동 시 애니메이션 끊김 수정",
+            "해외 현지 시간대 기준 오전/오후 표기 오류 개선",
+            "APK 용량 최적화 (불필요한 리소스 제거)"
+          ]
+        },
+        {
+          "version": "0.9.2",
+          "date": "2026-12-03",
+          "changes": [
+            "다크 모드 지도 카드 대비 조정",
+            "예약 확인 번호 원탭 복사 기능 추가"
+          ]
+        }
+      ],
+      "downloadUrl": "https://github.com/YOUR_USERNAME/gilgyeol/releases/latest",
+      "repoUrl": "https://github.com/YOUR_USERNAME/gilgyeol"
+    },
+    {
+      "id": "plain-count",
+      "name": "글자수 노트",
+      "category": "유틸리티",
+      "tagline": "광고와 동기화 없이 바로 여는 가벼운 마크다운·글자수 도구",
+      "description": "자소서, 공지문, 짧은 원고를 다듬을 때 공백 포함·제외 글자수와 바이트 수를 즉시 확인하는 단일 목적 메모장입니다. 계정 로그인이나 클라우드 전송 없이 모든 초안을 기기 내부에만 보관합니다.",
+      "version": "1.2.0",
+      "releaseDate": "2026-12-15",
+      "size": "6.8 MB",
+      "minAndroid": "Android 8.0+",
+      "status": "출시 준비",
+      "featured": false,
+      "accentColor": "#3A5A40",
+      "icon": "lines",
+      "highlights": [
+        "공백 포함·제외 및 UTF-8 바이트 실시간 계산",
+        "실행 즉시 편집 화면으로 진입",
+        "외부 전송 없는 100% 로컬 저장"
+      ],
+      "releaseNotes": [
+        {
+          "version": "1.2.0",
+          "date": "2026-12-15",
+          "changes": [
+            "목표 글자수 설정 및 하단 얇은 진행 표시줄 추가",
+            "마크다운 헤딩·리스트 미리보기 가독성 개선"
+          ]
+        },
+        {
+          "version": "1.1.3",
+          "date": "2026-11-29",
+          "changes": [
+            "Android 15 엣지-투-엣지 내비게이션 바 여백 대응"
+          ]
+        }
+      ],
+      "downloadUrl": "https://github.com/YOUR_USERNAME/plain-count/releases/latest",
+      "repoUrl": "https://github.com/YOUR_USERNAME/plain-count"
+    },
+    {
+      "id": "family-log",
+      "name": "우리집 기록",
+      "category": "가족",
+      "tagline": "가족 일정, 장보기, 병원 기록을 한곳에서 조용히 공유",
+      "description": "메신저 대화에 묻히기 쉬운 가족의 반복 일정과 생활 기록을 간결하게 모아두는 공유 보드입니다. 예방접종·정기 진료 날짜, 이번 주 장보기 목록, 관리비 납부 메모 등을 군더더기 없는 표 형태로 정리합니다.",
+      "version": "0.6.1",
+      "releaseDate": "2026-12-10",
+      "size": "14.2 MB",
+      "minAndroid": "Android 9+",
+      "status": "초기 테스트",
+      "featured": false,
+      "accentColor": "#8C5A3C",
+      "icon": "home",
+      "highlights": [
+        "병원·복약 기록 타임라인 정리",
+        "공유 장보기 체크리스트",
+        "큰 글자 모드 기본 지원"
+      ],
+      "releaseNotes": [
+        {
+          "version": "0.6.1",
+          "date": "2026-12-10",
+          "changes": [
+            "장보기 완료 항목 자동 하단 정렬 옵션 추가",
+            "시스템 글꼴 크기 확대 시 버튼 줄바꿈 깨짐 수정"
+          ]
+        },
+        {
+          "version": "0.6.0",
+          "date": "2026-11-21",
+          "changes": [
+            "가족 구성원 태그 필터 기능 초기 도입"
+          ]
+        }
+      ],
+      "downloadUrl": "https://github.com/YOUR_USERNAME/family-log/releases/latest",
+      "repoUrl": "https://github.com/YOUR_USERNAME/family-log"
+    },
+    {
+      "id": "rate-memo",
+      "name": "환율 메모",
+      "category": "여행",
+      "tagline": "오프라인 상태에서도 바로 계산하는 해외 결제 기준 환율 계산기",
+      "description": "출국 전 마지막으로 저장한 기준 환율과 카드 수수료율을 바탕으로 현지 가격을 빠르게 원화로 환산합니다. 복잡한 차트 대신 큰 숫자 패드와 최근 계산 기록만 남겨 결제 직전에 한 손으로 조작하기 좋습니다.",
+      "version": "0.8.2",
+      "releaseDate": "2026-12-04",
+      "size": "9.1 MB",
+      "minAndroid": "Android 9+",
+      "status": "베타 테스트",
+      "featured": false,
+      "accentColor": "#2B5B84",
+      "icon": "exchange",
+      "highlights": [
+        "수수료 포함 실결제 추정가 표시",
+        "최대 4개 통화 동시 비교",
+        "최근 환산 기록 30건 로컬 보관"
+      ],
+      "releaseNotes": [
+        {
+          "version": "0.8.2",
+          "date": "2026-12-04",
+          "changes": [
+            "엔화(JPY)·동화(VND) 100단위 기준 표기 옵션 추가",
+            "기준 환율 수동 편집 시 즉시 재계산 반영"
+          ]
+        },
+        {
+          "version": "0.8.0",
+          "date": "2026-11-18",
+          "changes": [
+            "한 손 사용을 위한 하단 숫자 키패드 재배치"
+          ]
+        }
+      ],
+      "downloadUrl": "https://github.com/YOUR_USERNAME/rate-memo/releases/latest",
+      "repoUrl": "https://github.com/YOUR_USERNAME/rate-memo"
+    },
+    {
+      "id": "quiet-timer",
+      "name": "단정 타이머",
+      "category": "유틸리티",
+      "tagline": "시각적 방해를 덜어낸 집중·인터벌 전용 로컬 타이머",
+      "description": "스트레칭, 요리, 집중 작업처럼 정해진 시간에만 집중하고 싶을 때 쓰는 미니멀 타이머입니다. 광고와 알림 배지 없이 숫자 가독성과 절제된 햅틱 피드백에만 초점을 맞췄습니다.",
+      "version": "1.0.1",
+      "releaseDate": "2026-11-28",
+      "size": "5.4 MB",
+      "minAndroid": "Android 8.0+",
+      "status": "출시 준비",
+      "featured": false,
+      "accentColor": "#4F4F55",
+      "icon": "timer",
+      "highlights": [
+        "프리셋 타이머 최대 12개 저장",
+        "무음 진동·짧은 차임 알림 선택",
+        "화면 켜짐 유지 토글"
+      ],
+      "releaseNotes": [
+        {
+          "version": "1.0.1",
+          "date": "2026-11-28",
+          "changes": [
+            "백그라운드 전환 후 복귀 시 남은 시간 오차 수정",
+            "진동 패턴 강도 2단계 선택 기능 추가"
+          ]
+        },
+        {
+          "version": "1.0.0",
+          "date": "2026-11-12",
+          "changes": [
+            "최초 공개 빌드 배포"
+          ]
+        }
+      ],
+      "downloadUrl": "https://github.com/YOUR_USERNAME/quiet-timer/releases/latest",
+      "repoUrl": "https://github.com/YOUR_USERNAME/quiet-timer"
+    }
+  ]
+}
+
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Studio Archive — Android 앱 허브</title>
+  <meta name="description" content="Google Play 출시 전 안드로이드 앱을 미리 배포하고 변경 이력을 관리하는 디렉토리" />
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="top-nav">
+    <div class="container nav-inner">
+      <a class="brand" href="#top" aria-label="Studio Archive 처음으로">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/>
+            <rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/>
+            <rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/>
+            <circle cx="11.25" cy="11.25" r="2.25"/>
+          </svg>
+        </span>
+        <span id="brand-name" class="brand-name">Studio Archive</span>
+      </a>
+
+      <div class="nav-actions">
+        <div id="search-wrap" class="search-wrap">
+          <span class="search-icon" aria-hidden="true">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="11" cy="11" r="7.5"/>
+              <line x1="20" y1="20" x2="16.5" y2="16.5"/>
+            </svg>
+          </span>
+          <label for="search-input" class="sr-only">앱 검색</label>
+          <input
+            id="search-input"
+            class="search-input"
+            type="search"
+            placeholder="앱 이름, 기능 검색"
+            autocomplete="off"
+          />
+          <kbd class="search-kbd" aria-hidden="true">⌘K</kbd>
+          <button id="search-clear" class="search-clear" type="button" aria-label="검색어 지우기">
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+              <line x1="18" y1="6" x2="6" y2="18"/>
+              <line x1="6" y1="6" x2="18" y2="18"/>
+            </svg>
+          </button>
+        </div>
+
+        <button id="theme-toggle" class="icon-btn" type="button" aria-label="다크 모드로 전환">
+          <span id="theme-icon" aria-hidden="true"></span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="top" class="container">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="hero-eyebrow">
+        <span class="hero-dot" aria-hidden="true"></span>
+        <span>Pre-release Android Directory</span>
+      </div>
+      <h1 id="hero-title" class="hero-title">만들고 있는 앱들을 한곳에 정리했습니다.</h1>
+      <p id="hero-subtitle" class="hero-subtitle">
+        Google Play 정식 출시 전, 테스트 중인 안드로이드 앱을 미리 배포하고 변경 이력을 관리하는 아카이브입니다.
+      </p>
+      <div id="sample-banner" class="sample-banner" role="note" style="display: none;">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="9"/>
+          <line x1="12" y1="8" x2="12" y2="12.5"/>
+          <line x1="12" y1="16" x2="12.01" y2="16"/>
+        </svg>
+        <span id="sample-notice"></span>
+      </div>
+    </section>
+
+    <div class="filter-bar" role="region" aria-label="카테고리 필터">
+      <div id="filter-tabs" class="filter-tabs"></div>
+      <span id="result-count" class="result-count tabular"></span>
+    </div>
+
+    <section id="spotlight-section" class="spotlight-section" aria-label="대표 앱">
+      <div class="section-label">
+        <h2 class="section-heading">Featured Spotlight</h2>
+      </div>
+      <div id="spotlight-mount"></div>
+    </section>
+
+    <section class="directory-section" aria-label="전체 앱 디렉토리">
+      <div class="section-label">
+        <h2 class="section-heading">Directory</h2>
+      </div>
+      <div id="directory-header" class="directory-header-row" aria-hidden="true">
+        <span>앱</span>
+        <span>상태</span>
+        <span>배포일</span>
+        <span>버전</span>
+        <span></span>
+      </div>
+      <div id="directory-list" class="directory-list"></div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div>
+          <h3 class="footer-title">앱 추가 및 업데이트 방법</h3>
+          <p class="footer-desc">
+            저장소 루트의 <code class="footer-code">apps.json</code> 배열에 새 객체를 추가하고 커밋하면 카테고리와 목록이 자동으로 반영됩니다.
+            <code class="footer-code">featured: true</code>로 지정한 앱 1개가 상단 대표 영역에 배치됩니다.
+          </p>
+        </div>
+        <div class="footer-links">
+          <h3 class="footer-title">링크</h3>
+          <a id="footer-github-link" class="footer-link" href="https://github.com/YOUR_USERNAME/app-hub" target="_blank" rel="noopener noreferrer">
+            <span>GitHub 저장소</span>
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M7 17L17 7"/>
+              <path d="M8 7h9v9"/>
+            </svg>
+          </a>
+          <a class="footer-link" href="./apps.json" target="_blank" rel="noopener noreferrer">
+            <span>apps.json 데이터 보기</span>
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M7 17L17 7"/>
+              <path d="M8 7h9v9"/>
+            </svg>
+          </a>
+        </div>
+      </div>
+
+      <div class="footer-bottom">
+        <span>Google Play 출시 전 개인 배포용 디렉토리 템플릿</span>
+        <span id="footer-updated" class="tabular"></span>
+      </div>
+    </div>
+  </footer>
+
+  <div id="sheet-backdrop" class="sheet-backdrop" aria-hidden="true"></div>
+  <aside
+    id="detail-sheet"
+    class="detail-sheet"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="sheet-title"
+    aria-hidden="true"
+  >
+    <div class="sheet-header">
+      <span class="sheet-header-label">앱 상세 정보</span>
+      <button id="sheet-close" class="icon-btn" type="button" aria-label="상세 정보 닫기">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+          <line x1="18" y1="6" x2="6" y2="18"/>
+          <line x1="6" y1="6" x2="18" y2="18"/>
+        </svg>
+      </button>
+    </div>
+    <div id="sheet-body" class="sheet-body"></div>
+  </aside>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
+
+# Studio Archive — Android 앱 허브
+
+Google Play 정식 출시 전, 테스트 중인 안드로이드 앱(APK)을 GitHub Pages에서 깔끔하게 소개하고 배포하기 위한 정적 웹페이지 템플릿입니다.
+
+## 파일 구성
+
+- `index.html` — 페이지 구조
+- `styles.css` — 디자인 토큰(`:root`) 및 라이트/다크 모드 스타일
+- `app.js` — `apps.json` 로딩, 카테고리 자동 추출, 실시간 검색(`/` 또는 `⌘K`), 상세 슬라이드오버 시트
+- `apps.json` — 앱 목록과 메타데이터를 관리하는 중앙 데이터 파일 (현재 예시 데이터 포함)
+
+## GitHub Pages 배포 방법
+
+1. GitHub에서 새 저장소(예: `app-hub`)를 만듭니다.
+2. 이 폴더의 파일(`index.html`, `styles.css`, `app.js`, `apps.json`, `README.md`)을 저장소 루트에 업로드(또는 push)합니다.
+3. 저장소 **Settings → Pages**에서 **Source**를 `Deploy from a branch`, 브랜치를 `main` / `/ (root)`로 선택하고 저장합니다.
+4. 배포 완료 후 `https://<YOUR_USERNAME>.github.io/<REPO_NAME>/` 주소로 접속할 수 있습니다.
+
+## 앱 추가·수정 방법
+
+`apps.json`의 `apps` 배열에 아래 형식으로 항목을 추가하거나 수정합니다.
+
+```json
+{
+  "id": "my-app",
+  "name": "앱 이름",
+  "category": "유틸리티",
+  "tagline": "한 줄 소개 문장",
+  "description": "상세 설명",
+  "version": "0.1.0",
+  "releaseDate": "2026-12-22",
+  "size": "12.0 MB",
+  "minAndroid": "Android 9+",
+  "status": "베타 테스트",
+  "featured": false,
+  "accentColor": "#0071E3",
+  "icon": "default",
+  "highlights": ["핵심 기능 1", "핵심 기능 2"],
+  "releaseNotes": [
+    {
+      "version": "0.1.0",
+      "date": "2026-12-22",
+      "changes": ["최초 테스트 빌드 공개"]
+    }
+  ],
+  "downloadUrl": "https://github.com/YOUR_USERNAME/my-app/releases/latest",
+  "repoUrl": "https://github.com/YOUR_USERNAME/my-app"
+}
+```
+
+- `icon` 값은 `app.js`의 `ICONS` 객체에 정의된 이름(`path`, `lines`, `home`, `exchange`, `timer`, `default`)을 사용합니다.
+- `featured: true`로 설정된 첫 번째 앱이 상단 대표 영역(Featured Spotlight)에 표시됩니다.
+- `hub.isSampleData`를 `false`로 바꾸면 상단의 예시 데이터 안내 문구가 자동으로 숨겨집니다.
+- `hub.githubUrl`을 본인의 GitHub 주소로 교체하세요.
+
+/* ==========================================================================
+   Design Tokens — Single Source of Truth (:root & dark theme)
+   ========================================================================== */
+:root {
+  /* Surfaces (avoid pure #000 / #FFF dominance) */
+  --bg-page: #F5F5F7;
+  --bg-subtle: #FAFAFA;
+  --bg-surface: #FFFFFF;
+  --bg-surface-hover: #F0F0F2;
+  --bg-input: rgba(0, 0, 0, 0.04);
+  --bg-nav: rgba(245, 245, 247, 0.86);
+  --bg-overlay: rgba(20, 20, 22, 0.36);
+
+  /* Ink & Text */
+  --ink-primary: #1D1D1F;
+  --ink-secondary: #515154;
+  --ink-tertiary: #6E6E73;
+  --ink-inverse: #F5F5F7;
+
+  /* Hairline Borders */
+  --border-subtle: rgba(0, 0, 0, 0.06);
+  --border-default: rgba(0, 0, 0, 0.08);
+  --border-strong: rgba(0, 0, 0, 0.16);
+
+  /* Accent (strictly restrained: < 5% of viewport) */
+  --accent: #0071E3;
+  --accent-hover: #0066CC;
+  --accent-ink: #FFFFFF;
+  --accent-soft: rgba(0, 113, 227, 0.08);
+
+  /* Status Neutral Tints */
+  --status-bg: rgba(0, 0, 0, 0.045);
+  --status-ink: #424245;
+
+  /* Typography */
+  --font-sans: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", "Segoe UI", Roboto, sans-serif;
+  --text-xs: 0.75rem;      /* 12px */
+  --text-sm: 0.84375rem;   /* 13.5px */
+  --text-base: 0.9375rem;  /* 15px */
+  --text-md: 1.0625rem;    /* 17px */
+  --text-lg: 1.375rem;     /* 22px */
+  --text-xl: 1.875rem;     /* 30px */
+  --text-2xl: clamp(2rem, 3.6vw, 2.75rem);
+
+  /* Spacing */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+
+  /* Radii */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 18px;
+  --radius-xl: 22px;
+  --radius-full: 9999px;
+
+  /* Elevation (hairline-first, whisper-light shadows) */
+  --shadow-sheet: 0 24px 64px rgba(0, 0, 0, 0.16), 0 0 0 1px rgba(0, 0, 0, 0.06);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.03);
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-fast: 150ms;
+  --dur-base: 240ms;
+  --dur-slow: 320ms;
+
+  /* Layout */
+  --max-width: 1040px;
+  --nav-height: 58px;
+}
+
+[data-theme="dark"] {
+  --bg-page: #111113;
+  --bg-subtle: #161618;
+  --bg-surface: #1A1A1D;
+  --bg-surface-hover: #222226;
+  --bg-input: rgba(255, 255, 255, 0.06);
+  --bg-nav: rgba(17, 17, 19, 0.86);
+  --bg-overlay: rgba(0, 0, 0, 0.6);
+
+  --ink-primary: #F2F2F4;
+  --ink-secondary: #B4B4BC;
+  --ink-tertiary: #8A8A94;
+  --ink-inverse: #1D1D1F;
+
+  --border-subtle: rgba(255, 255, 255, 0.06);
+  --border-default: rgba(255, 255, 255, 0.09);
+  --border-strong: rgba(255, 255, 255, 0.18);
+
+  --accent: #2997FF;
+  --accent-hover: #47A6FF;
+  --accent-ink: #0C0C0E;
+  --accent-soft: rgba(41, 151, 255, 0.12);
+
+  --status-bg: rgba(255, 255, 255, 0.07);
+  --status-ink: #D1D1D6;
+
+  --shadow-sheet: 0 28px 72px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.09);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.2);
+}
+
+/* ==========================================================================
+   Reset & Base Typography
+   ========================================================================== */
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html {
+  font-size: 16px;
+  scroll-behavior: smooth;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: 1.6;
+  color: var(--ink-primary);
+  background-color: var(--bg-page);
+  word-break: keep-all;
+  overflow-wrap: break-word;
+  transition: background-color var(--dur-base) var(--ease-out), color var(--dur-base) var(--ease-out);
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button, input {
+  font-family: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.container {
+  width: 100%;
+  max-width: var(--max-width);
+  margin: 0 auto;
+  padding: 0 var(--space-6);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ==========================================================================
+   Top Navigation
+   ========================================================================== */
+.top-nav {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  height: var(--nav-height);
+  background-color: var(--bg-nav);
+  border-bottom: 1px solid var(--border-default);
+  backdrop-filter: saturate(140%) blur(10px);
+  -webkit-backdrop-filter: saturate(140%) blur(10px);
+}
+
+.nav-inner {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--ink-primary);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.brand-mark {
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  color: var(--ink-primary);
+  background: var(--bg-surface);
+}
+
+.nav-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 1;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+.search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  max-width: 260px;
+}
+
+.search-icon {
+  position: absolute;
+  left: 11px;
+  color: var(--ink-tertiary);
+  pointer-events: none;
+  display: flex;
+}
+
+.search-input {
+  width: 100%;
+  height: 34px;
+  padding: 0 54px 0 34px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-input);
+  font-size: var(--text-sm);
+  color: var(--ink-primary);
+  transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
+}
+
+.search-input::placeholder {
+  color: var(--ink-tertiary);
+}
+
+.search-input:focus {
+  outline: none;
+  border-color: var(--border-strong);
+  background-color: var(--bg-surface);
+}
+
+.search-kbd {
+  position: absolute;
+  right: 8px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ink-tertiary);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: 5px;
+  padding: 1px 6px;
+  line-height: 1.5;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.search-clear {
+  position: absolute;
+  right: 8px;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--border-default);
+  color: var(--ink-secondary);
+  padding: 0;
+}
+
+.search-wrap.has-value .search-kbd {
+  display: none;
+}
+
+.search-wrap.has-value .search-clear {
+  display: inline-flex;
+}
+
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-surface);
+  color: var(--ink-secondary);
+  flex-shrink: 0;
+  transition: color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
+}
+
+.icon-btn:hover {
+  color: var(--ink-primary);
+  border-color: var(--border-strong);
+}
+
+/* ==========================================================================
+   Editorial Hero
+   ========================================================================== */
+.hero {
+  padding: var(--space-16) 0 var(--space-10);
+}
+
+.hero-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--ink-tertiary);
+  letter-spacing: 0.01em;
+  margin-bottom: var(--space-4);
+}
+
+.hero-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background-color: var(--accent);
+}
+
+.hero-title {
+  margin: 0;
+  font-size: var(--text-2xl);
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.03em;
+  color: var(--ink-primary);
+  max-width: 18ch;
+}
+
+.hero-subtitle {
+  margin: var(--space-4) 0 0;
+  font-size: var(--text-md);
+  line-height: 1.6;
+  color: var(--ink-secondary);
+  max-width: 54ch;
+}
+
+.sample-banner {
+  margin-top: var(--space-6);
+  padding: 10px 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-default);
+  background-color: var(--bg-subtle);
+  font-size: var(--text-xs);
+  color: var(--ink-secondary);
+}
+
+/* ==========================================================================
+   Filter Bar
+   ========================================================================== */
+.filter-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding-bottom: var(--space-5);
+  border-bottom: 1px solid var(--border-default);
+  margin-bottom: var(--space-10);
+  flex-wrap: wrap;
+}
+
+.filter-tabs {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.filter-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.filter-tab {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  padding: 6px 14px;
+  border-radius: var(--radius-full);
+  white-space: nowrap;
+  transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+}
+
+.filter-tab:hover {
+  color: var(--ink-primary);
+  background-color: var(--bg-input);
+}
+
+.filter-tab[aria-pressed="true"] {
+  background-color: var(--accent-soft);
+  color: var(--accent);
+  border-color: rgba(0, 113, 227, 0.16);
+}
+
+[data-theme="dark"] .filter-tab[aria-pressed="true"] {
+  border-color: rgba(41, 151, 255, 0.24);
+}
+
+.result-count {
+  font-size: var(--text-xs);
+  color: var(--ink-tertiary);
+  white-space: nowrap;
+}
+
+/* ==========================================================================
+   Featured Spotlight (Asymmetric Editorial Section)
+   ========================================================================== */
+.section-label {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 0 0 var(--space-4);
+}
+
+.section-heading {
+  margin: 0;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-tertiary);
+}
+
+.spotlight-section {
+  margin-bottom: var(--space-16);
+}
+
+.spotlight-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: var(--space-10);
+  align-items: center;
+  padding: var(--space-10);
+  border-radius: var(--radius-xl);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  box-shadow: var(--shadow-card);
+  transition: border-color var(--dur-base) var(--ease-out);
+}
+
+.spotlight-card:hover {
+  border-color: var(--border-strong);
+}
+
+.spotlight-top {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  margin-bottom: var(--space-5);
+}
+
+.app-icon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  border-radius: 14px;
+  background-color: var(--bg-subtle);
+  border: 1px solid var(--border-default);
+  color: var(--ink-primary);
+  transition: border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+
+.app-icon--lg {
+  width: 60px;
+  height: 60px;
+  border-radius: 16px;
+}
+
+.app-icon--md {
+  width: 48px;
+  height: 48px;
+  border-radius: 13px;
+}
+
+.app-icon--sm {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+}
+
+.spotlight-title-group {
+  min-width: 0;
+}
+
+.spotlight-kicker {
+  font-size: var(--text-xs);
+  color: var(--ink-tertiary);
+  font-weight: 500;
+}
+
+.spotlight-title {
+  margin: 2px 0 0;
+  font-size: var(--text-xl);
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.25;
+}
+
+.spotlight-tagline {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--ink-primary);
+}
+
+.spotlight-desc {
+  margin: var(--space-3) 0 0;
+  font-size: var(--text-base);
+  line-height: 1.65;
+  color: var(--ink-secondary);
+}
+
+.spotlight-actions {
+  margin-top: var(--space-6);
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 38px;
+  padding: 0 18px;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  border: 1px solid transparent;
+  transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+  white-space: nowrap;
+}
+
+.btn-primary {
+  background-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.btn-primary:hover {
+  background-color: var(--accent-hover);
+}
+
+.btn-secondary {
+  background-color: transparent;
+  color: var(--ink-primary);
+  border-color: var(--border-default);
+}
+
+.btn-secondary:hover {
+  border-color: var(--border-strong);
+  background-color: var(--bg-subtle);
+}
+
+.spotlight-meta {
+  border-left: 1px solid var(--border-subtle);
+  padding-left: var(--space-8);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.spotlight-specs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4) var(--space-6);
+  margin: 0;
+}
+
+.spec-item dt {
+  font-size: var(--text-xs);
+  color: var(--ink-tertiary);
+  margin-bottom: 2px;
+}
+
+.spec-item dd {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--ink-primary);
+}
+
+.spotlight-highlights {
+  margin: 0;
+  padding: var(--space-5) 0 0;
+  list-style: none;
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.spotlight-highlights li {
+  font-size: var(--text-sm);
+  color: var(--ink-secondary);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.spotlight-highlights li::before {
+  content: "";
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background-color: var(--ink-tertiary);
+  flex-shrink: 0;
+}
+
+/* ==========================================================================
+   App Directory (Structured Editorial List — Distinct Rhythm from Spotlight)
+   ========================================================================== */
+.directory-section {
+  margin-bottom: var(--space-16);
+}
+
+.directory-header-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 110px 104px 86px 96px;
+  gap: var(--space-4);
+  padding: 0 var(--space-4) var(--space-3);
+  border-bottom: 1px solid var(--border-default);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--ink-tertiary);
+}
+
+.directory-header-row span:nth-child(n+2) {
+  text-align: right;
+}
+
+.directory-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.directory-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 110px 104px 86px 96px;
+  gap: var(--space-4);
+  align-items: center;
+  padding: var(--space-5) var(--space-4);
+  border-bottom: 1px solid var(--border-subtle);
+  background-color: transparent;
+  border-left: 0;
+  border-right: 0;
+  border-top: 0;
+  text-align: left;
+  width: 100%;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+
+.directory-row:hover {
+  background-color: var(--bg-surface);
+}
+
+.directory-row:hover .app-icon {
+  border-color: var(--border-strong);
+}
+
+.directory-row:focus-visible {
+  outline-offset: -2px;
+  border-radius: var(--radius-sm);
+}
+
+.row-main {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.row-text {
+  min-width: 0;
+}
+
+.row-title-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.row-name {
+  font-size: var(--text-base);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--ink-primary);
+}
+
+.row-category {
+  font-size: var(--text-xs);
+  color: var(--ink-tertiary);
+}
+
+.row-tagline {
+  margin: 2px 0 0;
+  font-size: var(--text-sm);
+  color: var(--ink-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.row-cell {
+  text-align: right;
+  font-size: var(--text-sm);
+  color: var(--ink-secondary);
+  white-space: nowrap;
+}
+
+.status-label {
+  display: inline-block;
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--status-ink);
+  background-color: var(--status-bg);
+  padding: 2px 8px;
+  border-radius: var(--radius-full);
+  white-space: nowrap;
+}
+
+.row-action-text {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--ink-primary);
+  transition: color var(--dur-fast) var(--ease-out);
+}
+
+.directory-row:hover .row-action-text {
+  color: var(--accent);
+}
+
+.row-meta-mobile {
+  display: none;
+  margin-top: 6px;
+  font-size: var(--text-xs);
+  color: var(--ink-tertiary);
+}
+
+.empty-state {
+  padding: var(--space-16) var(--space-6);
+  text-align: center;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.empty-title {
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+.empty-desc {
+  margin: var(--space-2) 0 var(--space-5);
+  font-size: var(--text-sm);
+  color: var(--ink-secondary);
+}
+
+/* ==========================================================================
+   Slide-over Detail Sheet
+   ========================================================================== */
+.sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background-color: var(--bg-overlay);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-base) var(--ease-out);
+}
+
+.sheet-backdrop.is-open {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.detail-sheet {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 70;
+  width: min(520px, 100vw);
+  background-color: var(--bg-surface);
+  box-shadow: var(--shadow-sheet);
+  display: flex;
+  flex-direction: column;
+  transform: translateX(100%);
+  transition: transform var(--dur-slow) var(--ease-out);
+}
+
+.detail-sheet.is-open {
+  transform: translateX(0);
+}
+
+.sheet-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-4) var(--space-6);
+  border-bottom: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+}
+
+.sheet-header-label {
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--ink-tertiary);
+}
+
+.sheet-body {
+  padding: var(--space-6);
+  overflow-y: auto;
+  flex: 1;
+}
+
+.sheet-hero {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-4);
+  margin-bottom: var(--space-5);
+}
+
+.sheet-title-wrap {
+  min-width: 0;
+  flex: 1;
+}
+
+.sheet-title {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.3;
+}
+
+.sheet-subline {
+  margin-top: 4px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-xs);
+  color: var(--ink-tertiary);
+}
+
+.sheet-tagline {
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: 500;
+  color: var(--ink-primary);
+  line-height: 1.5;
+}
+
+.sheet-desc {
+  margin: var(--space-3) 0 0;
+  font-size: var(--text-sm);
+  color: var(--ink-secondary);
+  line-height: 1.7;
+}
+
+.sheet-cta-row {
+  margin: var(--space-6) 0;
+  display: flex;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.sheet-cta-row .btn-primary {
+  flex: 1;
+  min-width: 200px;
+}
+
+.sheet-section {
+  padding-top: var(--space-6);
+  margin-top: var(--space-6);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.sheet-section-title {
+  margin: 0 0 var(--space-4);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-tertiary);
+}
+
+.compat-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+  margin: 0;
+}
+
+.compat-grid dt {
+  font-size: var(--text-xs);
+  color: var(--ink-tertiary);
+  margin-bottom: 2px;
+}
+
+.compat-grid dd {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--ink-primary);
+}
+
+.release-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.release-entry-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.release-version {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+.release-date {
+  font-size: var(--text-xs);
+  color: var(--ink-tertiary);
+}
+
+.release-changes {
+  margin: 0;
+  padding-left: 18px;
+  font-size: var(--text-sm);
+  color: var(--ink-secondary);
+  line-height: 1.65;
+}
+
+.release-changes li + li {
+  margin-top: 3px;
+}
+
+/* Collapsible APK Install Guide */
+.install-guide {
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  background-color: var(--bg-subtle);
+  overflow: hidden;
+}
+
+.install-guide summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--ink-primary);
+  cursor: pointer;
+}
+
+.install-guide summary::-webkit-details-marker {
+  display: none;
+}
+
+.install-chevron {
+  color: var(--ink-tertiary);
+  transition: transform var(--dur-fast) var(--ease-out);
+  display: flex;
+}
+
+.install-guide[open] .install-chevron {
+  transform: rotate(180deg);
+}
+
+.install-steps {
+  margin: 0;
+  padding: 0 16px 16px 34px;
+  font-size: var(--text-sm);
+  color: var(--ink-secondary);
+  line-height: 1.65;
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 12px;
+}
+
+.install-steps li + li {
+  margin-top: 6px;
+}
+
+/* ==========================================================================
+   Footer
+   ========================================================================== */
+.site-footer {
+  border-top: 1px solid var(--border-default);
+  padding: var(--space-10) 0 var(--space-12);
+  color: var(--ink-secondary);
+}
+
+.footer-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+  gap: var(--space-8);
+  align-items: start;
+}
+
+.footer-title {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+.footer-desc {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--ink-secondary);
+  line-height: 1.65;
+}
+
+.footer-code {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.8em;
+  background-color: var(--bg-input);
+  color: var(--ink-primary);
+}
+
+.footer-links {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+}
+
+.footer-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-secondary);
+  transition: color var(--dur-fast) var(--ease-out);
+  width: fit-content;
+}
+
+.footer-link:hover {
+  color: var(--ink-primary);
+}
+
+.footer-bottom {
+  margin-top: var(--space-8);
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  font-size: var(--text-xs);
+  color: var(--ink-tertiary);
+  flex-wrap: wrap;
+}
+
+/* ==========================================================================
+   Toast
+   ========================================================================== */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  z-index: 90;
+  transform: translate(-50%, 16px);
+  padding: 9px 16px;
+  border-radius: var(--radius-full);
+  background-color: var(--ink-primary);
+  color: var(--ink-inverse);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
+}
+
+.toast.is-visible {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+/* ==========================================================================
+   Responsive
+   ========================================================================== */
+@media (max-width: 820px) {
+  .spotlight-card {
+    grid-template-columns: 1fr;
+    gap: var(--space-6);
+    padding: var(--space-6);
+  }
+
+  .spotlight-meta {
+    border-left: 0;
+    border-top: 1px solid var(--border-subtle);
+    padding-left: 0;
+    padding-top: var(--space-5);
+  }
+
+  .directory-header-row {
+    display: none;
+  }
+
+  .directory-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: var(--space-4) var(--space-2);
+  }
+
+  .directory-row > .row-cell:not(.row-cell--action) {
+    display: none;
+  }
+
+  .row-meta-mobile {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .footer-grid {
+    grid-template-columns: 1fr;
+    gap: var(--space-6);
+  }
+}
+
+@media (max-width: 560px) {
+  .container {
+    padding: 0 var(--space-4);
+  }
+
+  .hero {
+    padding: var(--space-10) 0 var(--space-8);
+  }
+
+  .search-wrap {
+    max-width: 170px;
+  }
+
+  .search-kbd {
+    display: none;
+  }
+
+  .search-input {
+    padding-right: 28px;
+  }
+
+  .brand-name {
+    display: none;
+  }
+
+  .row-tagline {
+    white-space: normal;
+  }
+
+  .sheet-body {
+    padding: var(--space-5);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *, *::before, *::after {
+    transition-duration: 0.01ms !important;
+  }
+}
